@@ -17,9 +17,13 @@ import re
 from contextvars import ContextVar
 from enum import Enum
 
-__version__ = '0.3.0a1'
+__version__ = '0.3.0-alpha5 (Experimental)'
 _UNICODE = re.compile(r'&#[xX]([0-9a-fA-F]+);',)
 func = list[Callable]
+
+# <stretch stretch=n />：在布局中插入伸缩占位
+STRETCH_TYPE = 'stretch' # 伸缩占位组件的标签名
+STRETCH_KEY = 'stretch_item' # 编译结果中标记伸缩占位组件的键
 
 namespace_api_enabled = False
 
@@ -128,8 +132,8 @@ uiml_class_chain = ParserChain()
 # 防止解析器内部再次构造 UIMLLayout 时无限递归
 _uiml_class_resolving = ContextVar('uiml_class_resolving', default=False)
 
-default_used_widget_key = ['name', 'type', 'args', 'kwargs', 'init_steps', 'signals', 'style']
-default_used_layout_key = ['name', 'direction', 'content', 'stretch']
+default_used_widget_key = ['name', 'type', 'args', 'kwargs', 'init_steps', 'signals', 'style', 'show_if']
+default_used_layout_key = ['name', 'direction', 'content', 'stretch', 'show_if']
 
 default_config = {'reverse_namespace': False, 'value_convert': True, 'debug_mode': False}
 config = default_config.copy()  # 默认配置
@@ -260,7 +264,7 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
             idx += 4
             end = xml_str.find('-->', idx)
             if end == -1:
-                raise ValueError("未找到注释结束标记 '-->'")
+                raise ValueError("Comment end marker '-->' not found")
             idx = end + 3
             return None
         return False
@@ -275,13 +279,13 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
     def parse_tag_name_with_lt() -> str:
         nonlocal idx
         if xml_str[idx] != '<':
-            raise ValueError(f"期望 '<'，实际 '{xml_str[idx]}'")
+            raise ValueError(f"Expected '<', got '{xml_str[idx]}'")
         idx += 1
         start = idx
         while idx < n and is_name_char(xml_str[idx]):
             idx += 1
         if start == idx:
-            raise ValueError('无效的标签名')
+            raise ValueError('Invalid tag name')
         return xml_str[start:idx]
 
     def parse_tag_name_only() -> str:
@@ -290,7 +294,7 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
         while idx < n and is_name_char(xml_str[idx]):
             idx += 1
         if start == idx:
-            raise ValueError('无效的标签名')
+            raise ValueError('Invalid tag name')
         return xml_str[start:idx]
 
     def preprocess_expr(expr: str) -> str:
@@ -328,7 +332,7 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
     def parse_attribute_value() -> Any:
         nonlocal idx
         if idx >= n:
-            raise ValueError('属性值意外结束')
+            raise ValueError('Unexpected end of attribute value')
 
         ch = xml_str[idx]
         if ch in ('"', "'"):
@@ -341,7 +345,7 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
                 else:
                     idx += 1
             if idx >= n or xml_str[idx] != quote:
-                raise ValueError(f'未找到匹配的引号 {quote}')
+                raise ValueError(f'No closing quote {quote} found')
             value_str = xml_str[start:idx]
             idx += 1
             return value_str
@@ -389,16 +393,16 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
             idx += 1
         expr = xml_str[start:idx].strip()
         if not expr:
-            raise ValueError('空的属性值')
+            raise ValueError('Empty attribute value')
 
         expr_processed = preprocess_expr(expr)
 
         try:
             return eval(expr_processed, namespace|additional_value)
         except NameError as e:
-            raise NameError(f"未定义的标识符 '{expr}'，请检查命名空间或拼写：{e}")
+            raise NameError(f"Undefined identifier '{expr}', check namespace or spelling: {e}")
         except Exception as e:
-            raise ValueError(f"无法解析属性值 '{expr}': {e}")
+            raise ValueError(f"Failed to parse attribute value '{expr}': {e}")
 
     def parse_attributes() -> Dict[str, Any]:
         nonlocal idx
@@ -412,12 +416,12 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
             while idx < n and is_name_char(xml_str[idx]):
                 idx += 1
             if start == idx:
-                raise ValueError('无效的属性名')
+                raise ValueError('Invalid attribute name')
             attr_name = xml_str[start:idx]
 
             skip_whitespace()
             if xml_str[idx] != '=':
-                raise ValueError(f"属性 '{attr_name}' 后缺少 '='")
+                raise ValueError(f"Missing '=' after attribute '{attr_name}'")
             idx += 1
 
             skip_whitespace()
@@ -451,7 +455,7 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
             return {"type": tag_name, **attrs}
 
         if xml_str[idx] != '>':
-            raise ValueError(f"期望 '>'，实际 '{xml_str[idx]}'")
+            raise ValueError(f"Expected '>', got '{xml_str[idx]}'")
         idx += 1
 
         children = []
@@ -471,10 +475,10 @@ def xml_parse(xml_str: str, namespace: Optional[Dict[str, Any]] = None, addition
                 end_tag_name = parse_tag_name_only()
                 skip_whitespace()
                 if xml_str[idx] != '>':
-                    raise ValueError(f"期望 '>'，实际 '{xml_str[idx]}'")
+                    raise ValueError(f"Expected '>', got '{xml_str[idx]}'")
                 idx += 1
                 if end_tag_name != tag_name:
-                    raise ValueError(f"结束标签不匹配: 期望 '{tag_name}'，实际 '{end_tag_name}'")
+                    raise ValueError(f"Mismatched closing tag: expected '{tag_name}', got '{end_tag_name}'")
                 break
 
             if xml_str[idx] == '<':
@@ -582,6 +586,41 @@ def default_namespace_parser(*args, **kwargs):
     '''默认命名空间解析函数，使用 load_namespace 获取调用方命名空间。'''
     return load_namespace(*args, **kwargs)
 
+def _to_bool(value) -> bool:
+    '''把字段值转换为布尔值；字符串 ``"false"`` 等也视为假。'''
+    if isinstance(value, str):
+        return value.strip().lower() not in ('', '0', 'false', 'none', 'null', 'no', 'off')
+    return bool(value)
+
+def _to_stretch(value, default: int = 1) -> int:
+    '''把伸缩系数转换为非负整数；非法值回退到 ``default``。'''
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value if value >= 0 else default
+    if isinstance(value, str):
+        try:
+            return max(0, int(value.strip()))
+        except ValueError:
+            return default
+    return default
+
+def _should_show(ui_data: Dict[str, Any]) -> bool:
+    '''``show_if`` 为假时，该节点及其子树不参与解析和绘制。'''
+    return _to_bool(ui_data.get('show_if', True))
+
+def is_stretch(ui_data) -> bool:
+    '''判断编译结果是否为 ``<stretch>`` 生成的伸缩占位节点。'''
+    return isinstance(ui_data, dict) and ui_data.get(STRETCH_KEY) is True
+
+def _compile_stretch(ui_data: Dict[str, Any]) -> Dict[str, Any]:
+    '''把 ``<stretch stretch=n>`` 编译成 UIMLLayout 可识别的伸缩占位节点。'''
+    return {
+        'name': ui_data.get('name', STRETCH_TYPE),
+        STRETCH_KEY: True,
+        'stretch': _to_stretch(ui_data.get('stretch', 1)),
+    }
+
 @layout_parser_chain.add_default
 def default_layout_parser(ui_data: Dict[str, Any], namespace: Dict[str, Any]=None, additional=None):
     '''默认布局解析函数，进行递归解析返回'''
@@ -589,8 +628,9 @@ def default_layout_parser(ui_data: Dict[str, Any], namespace: Dict[str, Any]=Non
     if ui_data is NoPaint: return NoPaint
     if namespace is None:namespace = _run_namespace_parser() # 获取命名空间
     if ui_data is None: return {}
+    if not _should_show(ui_data): return NoPaint # show_if 为假：不解析，也不绘制
     
-    other_values = _pop_dict(ui_data.copy(), used_layout_key)
+    other_values = _pop_dict(ui_data, used_layout_key)
     
     compiled_list = []
     for item in ui_data.get('content', []):
@@ -636,6 +676,7 @@ def default_widget_parser(widget_data: Dict[str, Any], namespace: Dict[str, Any]
     additional_value = {} if additional is None else additional  # 默认添加额外的空字典
     if widget_data is NoPaint: return NoPaint
     if namespace is None:namespace = _run_namespace_parser() # 获取命名空间
+    if not _should_show(widget_data): return NoPaint # show_if 为假：不创建控件，也不绘制
  
     argv = [] # 参数
     kwargv = {} # 关键字参数
@@ -668,8 +709,16 @@ def default_widget_parser(widget_data: Dict[str, Any], namespace: Dict[str, Any]
         
     for sign, func in widget_data.get('signals', {}).items():
         getattr(widget, sign).connect(func) # 连接信号
-        
-    other_values = _pop_dict(widget_data.copy(), used_widget_key)
+
+    other_values = _pop_dict(widget_data, used_widget_key)
+
+    for k, v in _pop_dict(widget_data, used_widget_key).items():
+        try:
+            getattr(widget, f'set{k}')(v)
+
+            other_values.pop(k)
+        except Exception:
+            pass
     
     return {'name': widget_data.get('name'), 'content': widget, **other_values}
 
@@ -682,6 +731,12 @@ def compile_ui(ui_data, namespace=None, additional=None):
     if ui_data is NoPaint: # 该节点不绘制，也不再继续解析
         return NoPaint
 
+    if isinstance(ui_data, dict):
+        if not _should_show(ui_data): # show_if 为假：整个子树都不绘制
+            return NoPaint
+        if ui_data.get('type') == STRETCH_TYPE: # <stretch stretch=n> 伸缩占位
+            return _compile_stretch(ui_data)
+
     additional_value = {} if additional is None else additional  # 默认添加额外的空字典
     if namespace is None:
         namespace = _run_namespace_parser() # 获取命名空间
@@ -693,9 +748,12 @@ def compile_ui(ui_data, namespace=None, additional=None):
             return layout_parser_chain.run(ui_data, namespace, additional=additional)
     else: # 这是widget类型
         if namespace_api_enabled: # namespace API 语法
-            return widget_parser(ui_data, namespace, additional=additional_value)
+            result = widget_parser(ui_data, namespace, additional=additional_value)
         else:
-            return widget_parser_chain.run(ui_data, namespace, additional=additional)
+            result = widget_parser_chain.run(ui_data, namespace, additional=additional)
+        if isinstance(result, dict) and 'stretch' in ui_data and 'stretch' not in result:
+            result = {**result, 'stretch': ui_data['stretch']} # 自定义解析器也保留控件伸缩系数
+        return result
     
 def compile_ui_file(file_path: str, namespace=None, additional=None):
     '''
@@ -747,19 +805,25 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
         
     def find_widget(self, path: str, data=None):
         '''
-        在嵌套字典结构中按点分隔路径查找元素。
+        在嵌套字典结构中查找元素。
 
-        规则：
-        - 路径中的每一段对应字典中的 'name' 字段。
-        - 若当前节点是布局（含有 'direction' 键），且不是最后一段，则自动进入其子元素继续查找。
-        - 布局的子元素在 'content' 列表中。
-        - 最后一段如果是普通布局，返回其 'content' 列表；如果是 'u' 布局，返回 {'texts':..., 'inputs':..., 'combos':...}；如果是控件，返回其 'content'。
-        - 如果根数据是 NoPaint，直接返回 NoPaint。
-        - 路径必须完整且精确，找不到时抛出 KeyError。
+        路径只有两种写法：
+
+        - **简单名**：不含点的名称，例如 ``'checkbox2'``。按文档顺序（先序
+          遍历）找第一个同名节点；出现重复简单名时取先遍历到的那个（前面的），
+          根节点也参与匹配。
+        - **完整名**：从根名开始逐段精确匹配，例如
+          ``'layout.vlayout.checkbox2'``。必须完整写出，不能省略前缀，也不能
+          只写后半段。
+
+        匹配到的节点交给 ``loader`` 处理：普通布局返回其 ``content`` 列表，
+        ``u`` 布局返回 ``{'texts':..., 'inputs':..., 'combos':...}``，控件返回
+        其 ``content``。根数据是 ``NoPaint`` 时直接返回 ``NoPaint``；找不到时
+        抛出 ``KeyError``。
 
         参数:
-            path: 点分隔的路径字符串，如 "layout.vlayout.checkbox2"
-            data: 根字典（例如 {'name': 'layout', 'direction': 'h', 'content': [...]}）
+            path: 简单名（不带点）或从根名开始的完整路径。
+            data: 根字典（例如 ``{'name': 'layout', 'direction': 'h', 'content': [...]}``）
 
         返回:
             根据路径找到的控件对象、布局的 content 列表，或 'u' 布局的 texts/inputs/combos 字典。
@@ -767,15 +831,26 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
         data = self.list if data is None else data
         if data is NoPaint:
             return NoPaint
-        parts = path.split('.')
-        if not parts:
+        if not isinstance(path, str):
+            raise TypeError(f"Path must be a str, got {type(path).__name__}")
+        if not path:
             raise ValueError("Empty path")
 
-        # 根节点名称必须匹配第一段
-        if data.get('name') != parts[0]:
-            raise KeyError(f"Root name mismatch: expected '{parts[0]}', got '{data.get('name')}'")
+        # 模式 1：简单名（不带点）；重复简单名取文档顺序里的第一个。
+        if '.' not in path:
+            current = self.find_by_name(path, data)
+            if current is None:
+                raise KeyError(f"Widget '{path}' not found")
+            return self.loader(current, path)
 
-        current = data
+        # 模式 2 / 3：完整名，从根名开始逐段精确匹配。
+        parts = path.split('.')
+
+        # 模式3：首简写：根节点名称必须匹配第一段
+        if data.get('name') != parts[0]:
+            current = self.find_by_name(parts[0], data) # 寻找目标根节点
+        else:
+            current = data
 
         for i, part in enumerate(parts):
             # 检查当前节点名称是否匹配
@@ -786,24 +861,58 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
             if i == len(parts) - 1:
                 return self.loader(current, part)
 
-            # 不是最后一段，当前节点必须是布局
-            if 'direction' not in current:
-                raise KeyError(f"'{part}' is not a layout, cannot traverse further")
-
             next_name = parts[i + 1]
             found = None
 
-            # 普通布局从 content 中查找
+            # 普通布局从子元素中查找
             found = self.subelement_finder(current, next_name)
 
             if found is None:
-                raise KeyError(f"Child '{next_name}' not found in layout '{part}'")
+                raise KeyError(f"Child '{next_name}' not found in '{part}'")
+            elif isinstance(found, dict):
+                content = found.get('content')
+                if isinstance(content, UIMLLayout):
+                    sub_tree = parts[i + 2:] # 子树：可以进行简写等操作
+                    if sub_tree:
+                        return content.find_widget('.'.join(sub_tree))
+            
             current = found
 
         # 正常流程不会执行到这里
         return None
 
+    def find_by_name(self, name: str, data=None):
+        '''
+        按简单名查找第一个同名节点（文档顺序），找不到返回 ``None``。
+
+        重复简单名取先遍历到的一个；伸缩占位节点（``<stretch>``）不参与匹配。
+        ``data`` 为 ``None`` 时从 ``self.list`` 开始。
+        '''
+        data = self.list if data is None else data
+        if data is NoPaint or not isinstance(data, dict):
+            return None
+        if not is_stretch(data) and data.get('name') == name:
+            return data
+        for child in self.subelements(data):
+            found = self.find_by_name(name, child)
+            if found is not None:
+                return found
+        return None
+
+    def subelements(self, current):
+        '''
+        返回节点的直接子元素，供简单名查找按文档顺序遍历。
+
+        默认取 ``content`` 列表；把子元素放在其它字段里的自定义布局（例如
+        ``u`` 布局的 ``inputs`` / ``combos``）需要重写本方法。
+        '''
+        content = current.get('content')
+        return content if isinstance(content, list) else []
+
     def loader(self, current, part):
+        if 'widget' in current: # 直接返回 “widget”
+            return current['widget']
+ 
         if 'direction' in current: # layout 类型
             return self.layout_loader(current, part)
         else:
@@ -826,8 +935,8 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
         return content
 
     def subelement_finder(self, current, next):
-        # 普通布局从 content 中查找
-        for child in current.get('content', []):
+        # 默认从子元素中查找
+        for child in self.subelements(current):
             if child.get('name') == next:
                 found = child
                 return found
@@ -863,12 +972,19 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
             return result
         
     def add_layout(self, list_content: Dict, layout: QLayout):
+        stretch_place = str(list_content.get('stretch_place', 'end')).lower()
+        if stretch_place == 'start': # 在布局开头绘制伸缩
+            self._add_stretch(list_content, layout)
         self._for_loop(list_content, layout) # 递归绘制子布局
-        self._add_stretch(list_content, layout) # 添加伸缩
+        if stretch_place != 'start': # 在布局末尾绘制伸缩
+            self._add_stretch(list_content, layout)
         return self.return_layout(layout)
         
     def _for_loop(self, list_content, layout):
         for item in list_content['content']:
+            if is_stretch(item): # <stretch stretch=n>，相当于在此处 addStretch(n)
+                layout.addStretch(_to_stretch(item.get('stretch', 1)))
+                continue
             widget = self.draw_layout(item)
             if widget is NoPaint:
                 continue # 该节点不绘制
@@ -878,8 +994,12 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
                 func = layout.addLayout
             else:
                 raise ValueError('Content must be a widget or a layout')
-            adder = self.adder(widget)
-            func(*adder[0], **adder[1])
+            args, kwargs = self.adder(widget)
+            if widget[1] == 'widget' and 'stretch' in item: # 控件自身的伸缩系数
+                stretch = _to_stretch(item['stretch'])
+                if stretch and 'stretch' not in kwargs and len(args) < 2:
+                    kwargs = {**kwargs, 'stretch': stretch}
+            func(*args, **kwargs)
             
     def _layout_adding(self, list_content):
         if list_content['direction'].lower() == 'h':
@@ -891,7 +1011,7 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
             
     def _add_stretch(self, list_content, layout):
         '''添加伸缩'''
-        if list_content.get('stretch', False):
+        if _to_bool(list_content.get('stretch', False)):
             layout.addStretch(1)
         
     def adder(self, widget) -> Tuple[QWidget | QLayout, Dict[str, Any]]:
@@ -921,8 +1041,11 @@ class UIMLLayout(metaclass=_UIMLLayoutMeta):
         UIMLException.direction_error(list_info['direction'].lower()) # 默认这里抛出错误，因为widget类型没有direction属性
         
     def extend_widget(self, widget_info):
-        '''扩展控件，可以在不复制draw_layout()函数的情况下，直接在原控件上添加加载时代码；返回 NoPaint 表示该控件不绘制'''
-        return widget_info['content'], 'widget'
+        '''
+            扩展控件，可以在不复制draw_layout()函数的情况下，直接在原控件上添加加载时代码；返回 NoPaint 表示该控件不绘制
+            优先读取 “widget” 项，如果没有，读 “content”
+        '''
+        return widget_info['widget'] if 'widget' in widget_info else widget_info['content'], 'widget'
             
 class UIMLException(Exception):
     @staticmethod

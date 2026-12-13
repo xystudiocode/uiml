@@ -17,6 +17,12 @@ The tag name needs to be set to a Qt widget name, such as `QLabel`, `QPushButton
 - `init_steps`: The initialization steps of the component, which can be a list, for example `[{"name": "function", "arg": ["value"], "kwarg": {"style": "selected"}}]`
 - `style`: The style class name of the component, which can be a string, for example `big_text`
 - `signals`: The signals of the component, which can be a dictionary, for example `'clicked': self.close`
+- `show_if`: Determines whether to render based on a condition **Only supported in 0.3.0-alpha1 and above**
+- Others: If there is a `widget.set<value_name>(n)` method, then execute it and remove the component info **Only supported in 0.3.0-alpha1 and above**
+- - For example: `<myWidget Text='123' />` is parsed as `myWidget().setText('123')`, and if it succeeds, the function is executed.
+
+## Sepcial widget
+- Stretch：**This component only works in the `layout`.**，`<stretch>n</stretch>`等价于`layout.addStretch(n)` **Only supported in 0.3.0-alpha1 and above**
 
 ## Extend
 - **New version (recommended)**: Use the Parser API and register custom parsers with `uiml.add_parser`; see [Customization (New Version)](./parser.md).

@@ -32,5 +32,5 @@ features:
     details: 通过 Parser API（add_parser）和自定义 UIMLLayout 类，自定义 uiml 的解析器。
   - icon: 🔛
     title: 开源
-    details: 本软件使用mit协议开源，你可以任意修改，分发，使用，甚至收费；你也可以向clickmouse官方提出建议，帮助改进软件。
+    details: 本软件使用mit协议开源，你可以任意修改，分发，使用，甚至收费；你也可以向作者提出建议，帮助改进软件。
 ---

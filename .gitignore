@@ -324,3 +324,4 @@ cython_debug/
 .tmp-*/
 
 *.vsix
+材料包

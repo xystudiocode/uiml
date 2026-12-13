@@ -104,6 +104,7 @@ export default withMermaid({
                 { text: 'Index', link: '/en/code/' },
                 { text: 'Getting Started', link: '/en/code/getting-started' },
                 { text: 'Parameter Meaning', link: '/en/code/value' },
+                { text: 'UIMLLayout 语法', link: '/en/code/uimlLayout'},
                 { text: 'Customization (New Version)', link: '/en/code/parser' },
                 { text: 'Customization (Old Version)', link: '/en/code/custom' },
                 { text: 'FAQ', link: '/en/code/faq' }
@@ -163,6 +164,7 @@ export default withMermaid({
                 { text: '目录', link: '/zh-CN/code/' },
                 { text: '开始', link: '/zh-CN/code/getting-started' },
                 { text: '参数含义', link: '/zh-CN/code/value' },
+                { text: 'UIMLLayout 语法', link: '/zh-CN/code/uimlLayout'},
                 { text: '自定义（新版本）', link: '/zh-CN/code/parser' },
                 { text: '自定义（旧版本）', link: '/zh-CN/code/custom' },
                 { text: 'FAQ', link: '/zh-CN/code/faq' }

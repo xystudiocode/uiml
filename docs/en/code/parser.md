@@ -261,6 +261,8 @@ uiml.add_parser(uiml.ParserEnum.uiml_class, my_uiml_class)
 - `subelement_finder(current, next)`: Finds the next child inside a layout.
 - `loader(current, part)`: Handles the last path segment; dispatches to `layout_loader` or `widget_loader` by default.
 - `layout_loader(current, part)` / `widget_loader(current, part)`: Return a layout's `content` list or a widget's `content`, respectively.
+- **Only supported in 0.3.0-alpha5 and above** `find_by_name(name, data=None)`: Find the first node with the same name (in document order), returns `None` if not found
+- **Only supported in 0.3.0-alpha5 and above** `subelements(current)`: Returns the direct child elements of a node
 
 ### Customizing find_widget
 
@@ -398,7 +400,7 @@ class MyUIMLLayout(uiml.UIMLLayout):
 
 def my_uiml_parser(list_data):
     if str(list_info.get('direction', '')).lower() == 't':
-        layout = TLayout()
+        return MyUIMLLayout(list_data)
     return None
 
 uiml.add_parser(uiml.ParserEnum.uiml_class, my_uiml_parser) # Register the custom renderer class (factory function)

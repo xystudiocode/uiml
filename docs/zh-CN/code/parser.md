@@ -261,6 +261,8 @@ uiml.add_parser(uiml.ParserEnum.uiml_class, my_uiml_class)
 - `subelement_finder(current, next)`：在布局中查找下一级子项。
 - `loader(current, part)`：处理路径最后一段；默认分派到 `layout_loader` 或 `widget_loader`。
 - `layout_loader(current, part)` / `widget_loader(current, part)`：分别返回布局的 `content` 列表或控件的 `content`。
+- **`仅 3.0-alpha5以上支持`** `find_by_name(name, data=None)`：按简单名查找第一个同名节点（文档顺序），找不到返回 `None`
+- **`仅 3.0-alpha5以上支持`** `subelements(current)`：返回节点的直接子元素
 
 ### 自定义 find_widget
 
@@ -397,7 +399,7 @@ class MyUIMLLayout(uiml.UIMLLayout):
 
 def my_uiml_parser(list_data):
     if str(list_info.get('direction', '')).lower() == 't':
-        layout = TLayout()
+        return MyUIMLLayout(list_data)
     return None
 
 uiml.add_parser(uiml.ParserEnum.uiml_class, my_uiml_parser) # 注册自定义渲染类 (工厂函数)
